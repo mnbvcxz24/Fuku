@@ -612,6 +612,21 @@ class ManifestAndArscMutator {
                 val root = document.documentElement ?: continue
                 if (!root.equalsName("adaptive-icon")) continue
 
+                // Patch the background independently: some valid adaptive icons have
+                // unresolved/non-reference foregrounds, but their background still
+                // needs to be cleared to avoid retaining the source app's blue rim.
+                // Remove the source app's adaptive-icon background (often a solid blue
+                // brand color). The clone icon artwork already contains its own pixels;
+                // a transparent platform color lets the launcher show the artwork cleanly.
+                val background = CollectionUtil.toList(root.getElements("background")).firstOrNull()
+                val backgroundDrawable = background?.searchAttributeByName("drawable")
+                if (backgroundDrawable != null) {
+                    backgroundDrawable.setValueType(ValueType.REFERENCE)
+                    backgroundDrawable.setData(0x0106000d) // android.R.color.transparent
+                    adaptiveEntriesReplaced++
+                    Log.d(LOG_TAG, "Made adaptive launcher icon background transparent: ${xmlEntry.name}")
+                }
+
                 val foreground = CollectionUtil.toList(root.getElements("foreground")).firstOrNull()
                     ?: continue
                 val drawableAttribute = foreground.searchAttributeByName("drawable") ?: continue
@@ -655,17 +670,6 @@ class ManifestAndArscMutator {
                     )
                 }
 
-                // Remove the source app's adaptive-icon background (often a solid blue
-                // brand color). The clone icon artwork already contains its own pixels;
-                // a transparent platform color lets the launcher show the artwork cleanly.
-                val background = CollectionUtil.toList(root.getElements("background")).firstOrNull()
-                val backgroundDrawable = background?.searchAttributeByName("drawable")
-                if (backgroundDrawable != null) {
-                    backgroundDrawable.setValueType(ValueType.REFERENCE)
-                    backgroundDrawable.setData(0x0106000d) // android.R.color.transparent
-                    adaptiveEntriesReplaced++
-                    Log.d(LOG_TAG, "Made adaptive launcher icon background transparent: ${xmlEntry.name}")
-                }
             }
             Log.d(LOG_TAG, "Replaced $adaptiveEntriesReplaced adaptive foreground/background entry/entries.")
         }
