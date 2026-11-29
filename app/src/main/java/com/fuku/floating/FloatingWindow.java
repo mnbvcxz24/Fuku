@@ -116,6 +116,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
 
     @Override public void onActivityStarted(final Activity activity) {
         applyFloatingOrientationPolicy(activity);
+        configureNonModalWindow(activity);
         markRunDirty(activity);
         synchronized (LOCK) {
             LIVE_ACTIVITIES.add(activity);
@@ -157,6 +158,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     }
     @Override public void onActivityResumed(Activity activity) {
         applyFloatingOrientationPolicy(activity);
+        configureNonModalWindow(activity);
         FloatingBubble.hide(activity.getTaskId());
     }
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
@@ -178,6 +180,26 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
                 markRunClean(activity);
                 startupStateRead = false;
             }
+        }
+    }
+
+
+    /**
+     * Keep the floating Activity non-modal so taps outside its actual window
+     * can be routed by Android to the window underneath it.
+     */
+    private static void configureNonModalWindow(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        try {
+            Window window = activity.getWindow();
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.dimAmount = 0f;
+            window.setAttributes(params);
+        } catch (Throwable error) {
+            android.util.Log.w("FukuFloating", "Could not keep floating window non-modal", error);
         }
     }
 
@@ -336,6 +358,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setAttributes(windowParams);
+        configureNonModalWindow(activity);
 
         final int barHeight = Math.round(38 * density);
         final LinearLayout wrapper = new LinearLayout(activity);
