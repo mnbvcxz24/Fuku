@@ -52,11 +52,15 @@ object CloneIconProcessor {
     }
 
     fun previewBitmap(context: Context, customIconPath: String?, hueDegrees: Float): Bitmap {
-        val source = if (customIconPath.isNullOrBlank()) {
+        val loaded = if (customIconPath.isNullOrBlank()) {
             BitmapFactory.decodeResource(context.resources, R.drawable.fuku_clone_default_icon)
         } else {
             BitmapFactory.decodeFile(File(customIconPath).absolutePath)
         } ?: error("Could not load the selected clone icon.")
+        // The built-in Fuku artwork contains a blue outline around its green tile.
+        // Make only that blue outline transparent; never recolor user-imported icons.
+        val source = if (customIconPath.isNullOrBlank()) removeBlueOutline(loaded) else loaded
+        if (source !== loaded) loaded.recycle()
 
         val square = centerCrop(source)
         if (square !== source) source.recycle()
@@ -154,6 +158,26 @@ object CloneIconProcessor {
         val left = (source.width - side) / 2
         val top = (source.height - side) / 2
         return Bitmap.createBitmap(source, left, top, side, side)
+    }
+
+    private fun removeBlueOutline(source: Bitmap): Bitmap {
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        val hsv = FloatArray(3)
+        var changed = false
+        for (index in pixels.indices) {
+            val color = pixels[index]
+            if ((color ushr 24) == 0) continue
+            android.graphics.Color.colorToHSV(color, hsv)
+            // Target the saturated blue rim, leaving the green/yellow logo untouched.
+            if (hsv[0] in 195f..255f && hsv[1] >= 0.32f && hsv[2] >= 0.20f) {
+                pixels[index] = color and 0x00FFFFFF
+                changed = true
+            }
+        }
+        return if (changed) Bitmap.createBitmap(
+            pixels, source.width, source.height, Bitmap.Config.ARGB_8888
+        ) else source
     }
 
     private fun applyHue(source: Bitmap, degrees: Float): Bitmap {
