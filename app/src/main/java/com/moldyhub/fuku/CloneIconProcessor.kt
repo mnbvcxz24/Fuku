@@ -160,22 +160,63 @@ object CloneIconProcessor {
     }
 
     private fun removeBlueBackground(source: Bitmap, hueRotation: Float): Bitmap {
-        val pixels = IntArray(source.width * source.height)
-        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-        val hsv = FloatArray(3)
+        val width = source.width
+        val height = source.height
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+
         val targetHue = (220f + hueRotation) % 360f
-        for (index in pixels.indices) {
+        val hsv = FloatArray(3)
+        val visited = BooleanArray(pixels.size)
+        val queue = java.util.ArrayDeque<Int>()
+
+        fun isBlueBackground(index: Int): Boolean {
             val color = pixels[index]
-            if ((color ushr 24) == 0) continue
+            if ((color ushr 24) == 0) return false
             android.graphics.Color.colorToHSV(color, hsv)
             val hueDistance = kotlin.math.abs(((hsv[0] - targetHue + 540f) % 360f) - 180f)
-            // Only key the blue outline/background; preserve green/yellow artwork,
-            // white logo pixels, and low-saturation antialiased edge pixels.
-            if (hueDistance <= 24f && hsv[1] >= 0.38f && hsv[2] >= 0.18f) {
-                pixels[index] = color and 0x00FFFFFF
+            // Allow antialiased blue edge pixels, but require a blue hue and
+            // meaningful saturation so neutral/white logo details are retained.
+            return hueDistance <= 32f && hsv[1] >= 0.20f && hsv[2] >= 0.12f
+        }
+
+        // Seed only blue pixels touching the image perimeter. Flood-fill then
+        // removes the connected blue rim/background without erasing blue details
+        // elsewhere in the logo or green/yellow portions of the artwork.
+        for (x in 0 until width) {
+            val top = x
+            val bottom = (height - 1) * width + x
+            if (isBlueBackground(top)) { visited[top] = true; queue.add(top) }
+            if (isBlueBackground(bottom) && !visited[bottom]) { visited[bottom] = true; queue.add(bottom) }
+        }
+        for (y in 0 until height) {
+            val left = y * width
+            val right = y * width + width - 1
+            if (isBlueBackground(left) && !visited[left]) { visited[left] = true; queue.add(left) }
+            if (isBlueBackground(right) && !visited[right]) { visited[right] = true; queue.add(right) }
+        }
+
+        while (queue.isNotEmpty()) {
+            val index = queue.removeFirst()
+            pixels[index] = pixels[index] and 0x00FFFFFF
+            val x = index % width
+            val y = index / width
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    if (dx == 0 && dy == 0) continue
+                    val nx = x + dx
+                    val ny = y + dy
+                    if (nx !in 0 until width || ny !in 0 until height) continue
+                    val next = ny * width + nx
+                    if (!visited[next] && isBlueBackground(next)) {
+                        visited[next] = true
+                        queue.add(next)
+                    }
+                }
             }
         }
-        return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
+
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun centerCrop(source: Bitmap): Bitmap {
