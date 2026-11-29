@@ -612,6 +612,17 @@ class ManifestAndArscMutator {
                 val root = document.documentElement ?: continue
                 if (!root.equalsName("adaptive-icon")) continue
 
+                // The replacement foreground is now transparent artwork (F-only).
+                // Keep the adaptive layer itself transparent so no original blue
+                // or solid source-app background is drawn behind it.
+                val background = CollectionUtil.toList(root.getElements("background")).firstOrNull()
+                val backgroundDrawable = background?.searchAttributeByName("drawable")
+                if (backgroundDrawable != null) {
+                    backgroundDrawable.setValueType(ValueType.REFERENCE)
+                    backgroundDrawable.setData(0x0106000d) // android.R.color.transparent
+                    adaptiveEntriesReplaced++
+                }
+
                 // Keep the original adaptive-icon background. The foreground contains
                 // the complete Fuku artwork, and retaining a solid source background
                 // avoids transparent launcher padding around the clone icon.
