@@ -172,12 +172,14 @@ object CloneIconProcessor {
 
         fun isBlueBackground(index: Int): Boolean {
             val color = pixels[index]
-            if ((color ushr 24) == 0) return false
+            // The artwork has a transparent margin, so the fill has to pass
+            // through it to reach the blue tile inside.
+            if ((color ushr 24) == 0) return true
             android.graphics.Color.colorToHSV(color, hsv)
             val hueDistance = kotlin.math.abs(((hsv[0] - targetHue + 540f) % 360f) - 180f)
             // Allow antialiased blue edge pixels, but require a blue hue and
             // meaningful saturation so neutral/white logo details are retained.
-            return hueDistance <= 32f && hsv[1] >= 0.20f && hsv[2] >= 0.12f
+            return hueDistance <= 45f && hsv[1] >= 0.35f && hsv[2] >= 0.12f
         }
 
         // Seed only blue pixels touching the image perimeter. Flood-fill then
