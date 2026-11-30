@@ -88,8 +88,10 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         // the initial window may already have been registered as touch-modal.
         try {
             Window window = activity.getWindow();
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
             window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            activity.setFinishOnTouchOutside(false);
             WindowManager.LayoutParams params = window.getAttributes();
             params.dimAmount = 0f;
             window.setAttributes(params);
@@ -192,13 +194,16 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         try {
             Window window = activity.getWindow();
-            final int passThroughFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            final int passThroughFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+            final int removedFlags = WindowManager.LayoutParams.FLAG_DIM_BEHIND
                     | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.clearFlags(removedFlags);
             window.setFlags(passThroughFlags, passThroughFlags);
+            // Dialog themes default to "close on touch outside"; that would finish the
+            // clone whenever the user taps the area around the floating window.
+            activity.setFinishOnTouchOutside(false);
             WindowManager.LayoutParams params = window.getAttributes();
-            params.flags = (params.flags | passThroughFlags)
-                    & ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            params.flags = (params.flags | passThroughFlags) & ~removedFlags;
             params.dimAmount = 0f;
             window.setAttributes(params);
         } catch (Throwable error) {
