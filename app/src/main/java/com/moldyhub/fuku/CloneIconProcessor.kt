@@ -15,6 +15,8 @@ import kotlin.math.min
 
 object CloneIconProcessor {
     private const val ICON_SIZE = 1024
+    // Android's adaptive icon foreground safe zone is approximately 2/3 of its canvas.
+    private const val SAFE_AREA_SCALE = 0.66f
 
     fun importIcon(context: Context, uri: Uri): File {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -35,10 +37,11 @@ object CloneIconProcessor {
             BitmapFactory.decodeStream(it, null, options)
         } ?: error("Could not decode the selected image.")
 
-        val square = centerCrop(decoded)
+        // Preserve the complete imported image. Fit it into a square rather than
+        // center-cropping it, which used to cut off artwork near the edges.
+        val square = fitToSquare(decoded, ICON_SIZE)
         if (square !== decoded) decoded.recycle()
-        val scaled = Bitmap.createScaledBitmap(square, ICON_SIZE, ICON_SIZE, true)
-        if (scaled !== square) square.recycle()
+        val scaled = square
 
         val output = File(context.cacheDir, "fuku_clone_custom_icon.${iconFileExtension()}")
         FileOutputStream(output).use {
@@ -57,14 +60,12 @@ object CloneIconProcessor {
         } else {
             BitmapFactory.decodeFile(File(customIconPath).absolutePath)
         } ?: error("Could not load the selected clone icon.")
-        val square = centerCrop(loaded)
-        if (square !== loaded) loaded.recycle()
-
-        // Keep the complete selected icon artwork and apply hue first.
-        val scaled = Bitmap.createScaledBitmap(square, ICON_SIZE, ICON_SIZE, true)
-        if (scaled !== square) square.recycle()
-        val adjusted = applyHue(scaled, hueDegrees.coerceIn(0f, 360f))
-        scaled.recycle()
+        // Android launcher icons are masked. Keep artwork inside the adaptive-icon
+        // safe area so launchers do not crop or visually zoom the logo.
+        val safe = fitToSafeSquare(loaded, ICON_SIZE, SAFE_AREA_SCALE)
+        loaded.recycle()
+        val adjusted = applyHue(safe, hueDegrees.coerceIn(0f, 360f))
+        safe.recycle()
 
         // Keep the complete opaque artwork for both the preview and generated clone icons.
         return adjusted
@@ -151,11 +152,37 @@ object CloneIconProcessor {
         }
     }
 
-    private fun centerCrop(source: Bitmap): Bitmap {
-        val side = min(source.width, source.height)
-        val left = (source.width - side) / 2
-        val top = (source.height - side) / 2
-        return Bitmap.createBitmap(source, left, top, side, side)
+    private fun fitToSquare(source: Bitmap, size: Int): Bitmap {
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val scale = min(size.toFloat() / source.width, size.toFloat() / source.height)
+        val width = source.width * scale
+        val height = source.height * scale
+        val left = (size - width) / 2f
+        val top = (size - height) / 2f
+        Canvas(output).drawBitmap(
+            source,
+            null,
+            RectF(left, top, left + width, top + height),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        )
+        return output
+    }
+
+    private fun fitToSafeSquare(source: Bitmap, size: Int, contentScale: Float): Bitmap {
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val maxContentSize = size * contentScale
+        val scale = min(maxContentSize / source.width, maxContentSize / source.height)
+        val width = source.width * scale
+        val height = source.height * scale
+        val left = (size - width) / 2f
+        val top = (size - height) / 2f
+        Canvas(output).drawBitmap(
+            source,
+            null,
+            RectF(left, top, left + width, top + height),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        )
+        return output
     }
 
     private fun applyHue(source: Bitmap, degrees: Float): Bitmap {
