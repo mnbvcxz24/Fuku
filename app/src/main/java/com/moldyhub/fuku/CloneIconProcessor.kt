@@ -66,14 +66,7 @@ object CloneIconProcessor {
         val adjusted = applyHue(scaled, hueDegrees.coerceIn(0f, 360f))
         scaled.recycle()
 
-        // For the built-in icon only, make its blue outline/background transparent
-        // after hue adjustment. The target hue follows the same hue rotation, so
-        // green/white logo artwork is preserved instead of removing all saturated pixels.
-        if (customIconPath.isNullOrBlank()) {
-            val transparent = removeBlueBackground(adjusted, hueDegrees.coerceIn(0f, 360f))
-            adjusted.recycle()
-            return transparent
-        }
+        // Keep the complete opaque artwork for both the preview and generated clone icons.
         return adjusted
     }
 
@@ -116,8 +109,7 @@ object CloneIconProcessor {
                 val foreground = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 try {
                     val canvas = Canvas(foreground)
-                    val inset = size * 0.17f
-                    val destination = RectF(inset, inset, size - inset, size - inset)
+                    val destination = RectF(0f, 0f, size.toFloat(), size.toFloat())
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
                     canvas.drawBitmap(source, null, destination, paint)
                     val output = ByteArrayOutputStream()
@@ -157,68 +149,6 @@ object CloneIconProcessor {
         } else {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
         }
-    }
-
-    private fun removeBlueBackground(source: Bitmap, hueRotation: Float): Bitmap {
-        val width = source.width
-        val height = source.height
-        val pixels = IntArray(width * height)
-        source.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        val targetHue = (220f + hueRotation) % 360f
-        val hsv = FloatArray(3)
-        val visited = BooleanArray(pixels.size)
-        val queue = java.util.ArrayDeque<Int>()
-
-        fun isBlueBackground(index: Int): Boolean {
-            val color = pixels[index]
-            // The artwork has a transparent margin, so the fill has to pass
-            // through it to reach the blue tile inside.
-            if ((color ushr 24) == 0) return true
-            android.graphics.Color.colorToHSV(color, hsv)
-            val hueDistance = kotlin.math.abs(((hsv[0] - targetHue + 540f) % 360f) - 180f)
-            // Allow antialiased blue edge pixels, but require a blue hue and
-            // meaningful saturation so neutral/white logo details are retained.
-            return hueDistance <= 45f && hsv[1] >= 0.35f && hsv[2] >= 0.12f
-        }
-
-        // Seed only blue pixels touching the image perimeter. Flood-fill then
-        // removes the connected blue rim/background without erasing blue details
-        // elsewhere in the logo or green/yellow portions of the artwork.
-        for (x in 0 until width) {
-            val top = x
-            val bottom = (height - 1) * width + x
-            if (isBlueBackground(top)) { visited[top] = true; queue.add(top) }
-            if (isBlueBackground(bottom) && !visited[bottom]) { visited[bottom] = true; queue.add(bottom) }
-        }
-        for (y in 0 until height) {
-            val left = y * width
-            val right = y * width + width - 1
-            if (isBlueBackground(left) && !visited[left]) { visited[left] = true; queue.add(left) }
-            if (isBlueBackground(right) && !visited[right]) { visited[right] = true; queue.add(right) }
-        }
-
-        while (queue.isNotEmpty()) {
-            val index = queue.removeFirst()
-            pixels[index] = pixels[index] and 0x00FFFFFF
-            val x = index % width
-            val y = index / width
-            for (dy in -1..1) {
-                for (dx in -1..1) {
-                    if (dx == 0 && dy == 0) continue
-                    val nx = x + dx
-                    val ny = y + dy
-                    if (nx !in 0 until width || ny !in 0 until height) continue
-                    val next = ny * width + nx
-                    if (!visited[next] && isBlueBackground(next)) {
-                        visited[next] = true
-                        queue.add(next)
-                    }
-                }
-            }
-        }
-
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun centerCrop(source: Bitmap): Bitmap {
