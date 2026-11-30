@@ -71,10 +71,12 @@ class ManifestAndArscMutator {
         private const val ATTR_RESIZEABLE_ACTIVITY = 0x010104f6
         private const val ATTR_THEME = 0x01010000
         private const val ATTR_META_RESOURCE = 0x01010025
+        private const val ATTR_META_VALUE = 0x01010024
         private const val ATTR_META_NAME = 0x01010003
         private const val ATTR_INIT_ORDER = 0x0101001a
         private const val FLOATING_PROVIDER = "com.fuku.floating.FloatingInitProvider"
         private const val ORIGINAL_THEME_META = "com.fuku.floating.ORIGINAL_THEME"
+        private const val MULTIPLE_RESUMED_ACTIVITIES_META = "android.allow_multiple_resumed_activities"
 
         private const val TAG_APPLICATION = "application"
         private const val TAG_PROVIDER = "provider"
@@ -179,6 +181,12 @@ class ManifestAndArscMutator {
         // 5. Mutate <application>.
         val appElement = CollectionUtil.toList(rootManifest.getElements(TAG_APPLICATION))
             .firstOrNull() ?: throw IOException("Missing <application> element in $baseApkFile")
+
+        // Android 9 (API 28) requires this opt-in for multiple simultaneously resumed activities.
+        // Android 10+ supports multi-resume by default. Keep this metadata limited to floating clones.
+        if (floatingDialogThemeId != null) {
+            addApplicationBooleanMetaData(appElement, MULTIPLE_RESUMED_ACTIVITIES_META, true)
+        }
 
         // Allow Android native multi-window on devices that support it. This does not force freeform mode.
         appElement.getOrCreateAndroidAttribute("resizeableActivity", ATTR_RESIZEABLE_ACTIVITY)
@@ -420,6 +428,18 @@ class ManifestAndArscMutator {
             setValueType(ValueType.REFERENCE)
             setData(floatingDialogThemeId)
         }
+    }
+
+    private fun addApplicationBooleanMetaData(
+        appElement: ResXmlElement,
+        name: String,
+        value: Boolean
+    ) {
+        val meta = CollectionUtil.toList(appElement.getElements("meta-data"))
+            .firstOrNull { it.searchAttributeByResourceId(ATTR_META_NAME)?.getValueAsString() == name }
+            ?: appElement.newElement("meta-data")
+        meta.getOrCreateAndroidAttribute("name", ATTR_META_NAME).setValueAsString(name)
+        meta.getOrCreateAndroidAttribute("value", ATTR_META_VALUE).setValueAsBoolean(value)
     }
 
     private fun addFloatingBootstrapProvider(appElement: ResXmlElement, clonePkg: String) {
