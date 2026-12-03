@@ -20,9 +20,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -488,165 +492,201 @@ private fun FukuHome(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("Fuku Cloner", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Select an installed app, create a clone, and save the signed output.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            BasicTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                singleLine = true,
-                decorationBox = { innerTextField ->
-                    if (search.isEmpty()) Text("Search installed apps", color = Color.Gray)
-                    innerTextField()
-                }
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Prepared workspaces", fontWeight = FontWeight.SemiBold)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Fuku", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "${workspaces.size} saved app workspace(s)",
+                    "Create separate copies of your installed apps.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                BasicTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    singleLine = true,
+                    decorationBox = { innerTextField ->
+                        if (search.isEmpty()) Text("Search installed apps", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        innerTextField()
+                    }
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Prepared workspaces", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${workspaces.size} saved workspace(s)",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = onRefresh) { Text("Refresh") }
+            }
+        }
+        if (workspaces.isEmpty()) {
+            item {
+                Text(
+                    "No prepared workspaces yet. Select an installed app below or import an APK.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Button(onClick = onRefresh) { Text("Refresh") }
-        }
-        if (workspaces.isNotEmpty()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(0.42f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(workspaces, key = { it.directory }) { workspace ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { selectedWorkspace = workspace }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(workspace.appLabel, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "${workspace.apkCount} APK(s) • ${String.format(Locale.US, "%.1f", workspace.totalBytes / (1024.0 * 1024.0))} MB",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                if (workspace.filesValid) "Ready" else "Check files",
-                                color = if (workspace.filesValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        Text("Cloned apps", fontWeight = FontWeight.SemiBold)
-        Text("${clonedApps.size} installed clone(s)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (clonedApps.isNotEmpty()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(0.30f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(clonedApps, key = { it.packageName }) { clone ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            val iconBitmap = remember(clone.packageName) {
-                                clone.icon.toBitmap(width = 256, height = 256).asImageBitmap()
-                            }
-                            Image(bitmap = iconBitmap, contentDescription = "${clone.label} icon", modifier = Modifier.size(38.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(clone.label, fontWeight = FontWeight.Medium)
-                                Text(clone.packageName, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Button(onClick = { onLaunchClone(clone.packageName) }) { Text("Open") }
-                        }
-                    }
-                }
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(modifier = Modifier.weight(1f), onClick = { outputMode = CloneOutputMode.INSTALL }, enabled = outputMode != CloneOutputMode.INSTALL) { Text("Install clone") }
-            Button(modifier = Modifier.weight(1f), onClick = { outputMode = CloneOutputMode.EXTRACT }, enabled = outputMode != CloneOutputMode.EXTRACT) { Text("Extract APK") }
-        }
-        Button(modifier = Modifier.fillMaxWidth(), onClick = {
-            importApkLauncher.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
-        }) { Text("Import APK from storage") }
-        Text("Installed apps", fontWeight = FontWeight.SemiBold)
-        Text(
-            "${apps.size} launchable apps",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (filteredApps.isEmpty()) {
-            Text("No matching launchable apps found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(filteredApps, key = { it.packageName }) { app ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            selectedApp = app
-                            preparationResult = null
-                        }
+            items(workspaces, key = { "workspace:${it.directory}" }) { workspace ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { selectedWorkspace = workspace }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val iconBitmap = remember(app.packageName) {
-                                app.icon.toBitmap(width = 256, height = 256).asImageBitmap()
-                            }
-                            Image(
-                                bitmap = iconBitmap,
-                                contentDescription = "${app.label} icon",
-                                modifier = Modifier.size(44.dp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(workspace.appLabel, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${workspace.apkCount} APK(s) • ${String.format(Locale.US, "%.1f", workspace.totalBytes / (1024.0 * 1024.0))} MB",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(app.label, fontWeight = FontWeight.Medium)
-                                Text(app.packageName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${app.apkPaths.size} APK file(s)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        }
+                        Text(
+                            if (workspace.filesValid) "Ready" else "Check files",
+                            color = if (workspace.filesValid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Cloned apps", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${clonedApps.size} installed clone(s)",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (clonedApps.isEmpty()) {
+            item {
+                Text("Your created clones will appear here.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            items(clonedApps, key = { "clone:${it.packageName}" }) { clone ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val iconBitmap = remember(clone.packageName) {
+                            clone.icon.toBitmap(width = 256, height = 256).asImageBitmap()
+                        }
+                        Image(bitmap = iconBitmap, contentDescription = "${clone.label} icon", modifier = Modifier.size(40.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(clone.label, fontWeight = FontWeight.Medium)
+                            Text(clone.packageName, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(onClick = { onLaunchClone(clone.packageName) }) { Text("Open") }
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Create a clone", fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = { outputMode = CloneOutputMode.INSTALL },
+                        enabled = outputMode != CloneOutputMode.INSTALL
+                    ) { Text("Install clone") }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = { outputMode = CloneOutputMode.EXTRACT },
+                        enabled = outputMode != CloneOutputMode.EXTRACT
+                    ) { Text("Extract APK") }
+                }
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        importApkLauncher.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                    }
+                ) { Text("Import APK from storage") }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Installed apps", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${apps.size} launchable apps",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (filteredApps.isEmpty()) {
+            item {
+                Text("No matching launchable apps found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            items(filteredApps, key = { "app:${it.packageName}" }) { app ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        selectedApp = app
+                        preparationResult = null
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val iconBitmap = remember(app.packageName) {
+                            app.icon.toBitmap(width = 256, height = 256).asImageBitmap()
+                        }
+                        Image(
+                            bitmap = iconBitmap,
+                            contentDescription = "${app.label} icon",
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(app.label, fontWeight = FontWeight.Medium)
+                            Text(app.packageName, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${app.apkPaths.size} APK file(s)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
-        Text(
-            "Prepared APKs are stored privately. Fuku can now rebuild a separate package and hand it to Android's installer.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        item {
+            Text(
+                "Prepared APKs stay private to Fuku. Each clone is rebuilt and signed as a separate package.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     importResult?.let { result ->
@@ -658,7 +698,10 @@ private fun FukuHome(
             onDismissRequest = { if (preparingPackage != app.packageName) selectedApp = null },
             title = { Text(app.label) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Package: ${app.packageName}")
                     Text("APK files found: ${app.apkPaths.size}")
                     app.apkPaths.forEachIndexed { index, path ->
@@ -702,7 +745,10 @@ private fun FukuHome(
             onDismissRequest = { if (analyzingPackage != workspace.packageName && cloningPackage != workspace.packageName) selectedWorkspace = null },
             title = { Text(workspace.appLabel) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text("Package: ${workspace.packageName}")
                     Text("APK files: ${workspace.apkCount}")
                     Text("Total size: ${String.format(Locale.US, "%.1f", workspace.totalBytes / (1024.0 * 1024.0))} MB")
