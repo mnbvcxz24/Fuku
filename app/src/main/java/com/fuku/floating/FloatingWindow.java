@@ -1,7 +1,6 @@
 package com.fuku.floating;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -20,10 +19,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -45,8 +40,6 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
             new WeakHashMap<>();
     private static final Map<Activity, Integer> INSTALL_RETRIES = new WeakHashMap<>();
     private static final Set<Activity> LIVE_ACTIVITIES =
-            Collections.newSetFromMap(new WeakHashMap<Activity, Boolean>());
-    private static final Set<Activity> RESUMED_ACTIVITIES =
             Collections.newSetFromMap(new WeakHashMap<Activity, Boolean>());
     private static final int MAX_INSTALL_RETRIES = 20;
     private static boolean callbacksRegistered;
@@ -126,7 +119,6 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     @Override public void onActivityStarted(final Activity activity) {
         applyFloatingOrientationPolicy(activity);
         configureNonModalWindow(activity);
-        installRaiseOnTouch(activity);
         markRunDirty(activity);
         synchronized (LOCK) {
             LIVE_ACTIVITIES.add(activity);
@@ -140,10 +132,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     }
 
     @Override public void onActivityStopped(Activity activity) { saveBounds(activity); }
-    @Override public void onActivityPaused(Activity activity) {
-        synchronized (LOCK) { RESUMED_ACTIVITIES.remove(activity); }
-        saveBounds(activity);
-    }
+    @Override public void onActivityPaused(Activity activity) { saveBounds(activity); }
 
     /**
      * Floating clone activities with no manifest orientation must follow the
@@ -170,7 +159,6 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         }
     }
     @Override public void onActivityResumed(Activity activity) {
-        synchronized (LOCK) { RESUMED_ACTIVITIES.add(activity); }
         applyFloatingOrientationPolicy(activity);
         configureNonModalWindow(activity);
         FloatingBubble.hide(activity.getTaskId());
@@ -190,7 +178,6 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
             DECORATIONS.remove(activity);
             INSTALL_RETRIES.remove(activity);
             LIVE_ACTIVITIES.remove(activity);
-            RESUMED_ACTIVITIES.remove(activity);
             if (activity.isFinishing() && LIVE_ACTIVITIES.isEmpty()) {
                 markRunClean(activity);
                 startupStateRead = false;
@@ -198,79 +185,6 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         }
     }
 
-
-    /**
-     * When this clone is visible but not the resumed (top) one, a touch on it
-     * raises its task to the front instead of reaching the app. The first touch
-     * is swallowed so it cannot click something by accident.
-     */
-    private static void installRaiseOnTouch(final Activity activity) {
-        try {
-            Window window = activity.getWindow();
-            Window.Callback current = window.getCallback();
-            if (current == null) return;
-            if (Proxy.isProxyClass(current.getClass())
-                    && Proxy.getInvocationHandler(current) instanceof RaiseOnTouchHandler) {
-                return;
-            }
-            Window.Callback proxy = (Window.Callback) Proxy.newProxyInstance(
-                    activity.getClassLoader(),
-                    new Class<?>[] { Window.Callback.class },
-                    new RaiseOnTouchHandler(activity, current));
-            window.setCallback(proxy);
-        } catch (Throwable error) {
-            android.util.Log.w("FukuFloating", "Could not install raise-on-touch", error);
-        }
-    }
-
-    private static boolean isResumed(Activity activity) {
-        synchronized (LOCK) { return RESUMED_ACTIVITIES.contains(activity); }
-    }
-
-    private static void raiseToFront(Activity activity) {
-        try {
-            ActivityManager am = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
-            am.moveTaskToFront(activity.getTaskId(), 0);
-        } catch (Throwable error) {
-            android.util.Log.w("FukuFloating", "moveTaskToFront failed", error);
-        }
-    }
-
-    private static final class RaiseOnTouchHandler implements InvocationHandler {
-        private final Activity activity;
-        private final Window.Callback target;
-        private boolean swallowGesture;
-
-        RaiseOnTouchHandler(Activity activity, Window.Callback target) {
-            this.activity = activity;
-            this.target = target;
-        }
-
-        @Override public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            if ("dispatchTouchEvent".equals(method.getName()) && args != null && args.length == 1
-                    && args[0] instanceof MotionEvent) {
-                MotionEvent event = (MotionEvent) args[0];
-                int action = event.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN && !isResumed(activity)
-                        && !activity.isFinishing()) {
-                    swallowGesture = true;
-                    raiseToFront(activity);
-                    return Boolean.TRUE;
-                }
-                if (swallowGesture) {
-                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        swallowGesture = false;
-                    }
-                    return Boolean.TRUE;
-                }
-            }
-            try {
-                return method.invoke(target, args);
-            } catch (InvocationTargetException error) {
-                throw error.getCause() != null ? error.getCause() : error;
-            }
-        }
-    }
 
     /**
      * Keep the floating Activity non-modal so taps outside its actual window
