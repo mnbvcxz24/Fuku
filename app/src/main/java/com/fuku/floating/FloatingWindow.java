@@ -414,6 +414,17 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
                     }
                 }
 
+                final int needFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+                final int badFlags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+                WindowManager.LayoutParams flagCheck = activity.getWindow().getAttributes();
+                if ((flagCheck.flags & needFlags) != needFlags || (flagCheck.flags & badFlags) != 0) {
+                    // Apps that call setAttributes() with their own LayoutParams wipe the
+                    // pass-through flag, which makes the window swallow every outside tap.
+                    flagCheck.flags = (flagCheck.flags | needFlags) & ~badFlags;
+                    activity.getWindow().setAttributes(flagCheck);
+                    android.util.Log.w("FukuFloating", "App cleared pass-through flags; restored");
+                }
+
                 DisplayMetrics current = activity.getResources().getDisplayMetrics();
                 if (state.lastScreenWidth != current.widthPixels
                         || state.lastScreenHeight != current.heightPixels) {
@@ -708,6 +719,18 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
             DECORATIONS.put(activity, wrapper);
             INSTALL_RETRIES.remove(activity);
         }
+        decor.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
+                    android.util.Log.d("FukuFloating", "touch-check decor=" + decor.getWidth() + "x"
+                            + decor.getHeight() + " screen=" + metrics.widthPixels + "x"
+                            + metrics.heightPixels + " flags=0x" + Integer.toHexString(lp.flags)
+                            + " notTouchModal="
+                            + ((lp.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0));
+                } catch (Throwable ignored) {}
+            }
+        });
         android.util.Log.d("FukuFloating", "Installed floating title bar with bounds x=" + windowParams.x
                 + ", y=" + windowParams.y + ", w=" + windowParams.width + ", h=" + windowParams.height);
     }
