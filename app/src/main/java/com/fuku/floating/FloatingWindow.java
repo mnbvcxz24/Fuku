@@ -1,6 +1,7 @@
 package com.fuku.floating;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -19,6 +20,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +46,9 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     private static final Map<Activity, Integer> INSTALL_RETRIES = new WeakHashMap<>();
     private static final Set<Activity> LIVE_ACTIVITIES =
             Collections.newSetFromMap(new WeakHashMap<Activity, Boolean>());
+    private static final Set<Activity> RESUMED_ACTIVITIES =
+            Collections.newSetFromMap(new WeakHashMap<Activity, Boolean>());
+    private static final Map<Activity, int[]> LAST_GOOD_BOUNDS = new WeakHashMap<>();
     private static final int MAX_INSTALL_RETRIES = 20;
     private static boolean callbacksRegistered;
     private static boolean startupStateRead;
@@ -119,6 +127,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     @Override public void onActivityStarted(final Activity activity) {
         applyFloatingOrientationPolicy(activity);
         configureNonModalWindow(activity);
+        installRaiseOnTouch(activity);
         markRunDirty(activity);
         synchronized (LOCK) {
             LIVE_ACTIVITIES.add(activity);
@@ -132,7 +141,10 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     }
 
     @Override public void onActivityStopped(Activity activity) { saveBounds(activity); }
-    @Override public void onActivityPaused(Activity activity) { saveBounds(activity); }
+    @Override public void onActivityPaused(Activity activity) {
+        synchronized (LOCK) { RESUMED_ACTIVITIES.remove(activity); }
+        saveBounds(activity);
+    }
 
     /**
      * Floating clone activities with no manifest orientation must follow the
@@ -159,6 +171,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         }
     }
     @Override public void onActivityResumed(Activity activity) {
+        synchronized (LOCK) { RESUMED_ACTIVITIES.add(activity); }
         applyFloatingOrientationPolicy(activity);
         configureNonModalWindow(activity);
         FloatingBubble.hide(activity.getTaskId());
@@ -178,6 +191,8 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
             DECORATIONS.remove(activity);
             INSTALL_RETRIES.remove(activity);
             LIVE_ACTIVITIES.remove(activity);
+            RESUMED_ACTIVITIES.remove(activity);
+            LAST_GOOD_BOUNDS.remove(activity);
             if (activity.isFinishing() && LIVE_ACTIVITIES.isEmpty()) {
                 markRunClean(activity);
                 startupStateRead = false;
@@ -185,6 +200,84 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         }
     }
 
+
+    /**
+     * When this clone is visible but not the resumed (top) one, a touch on it
+     * raises its task to the front instead of reaching the app. The first touch
+     * is swallowed so it cannot click something by accident.
+     */
+    private static void installRaiseOnTouch(final Activity activity) {
+        try {
+            Window window = activity.getWindow();
+            Window.Callback current = window.getCallback();
+            if (current == null) return;
+            if (Proxy.isProxyClass(current.getClass())
+                    && Proxy.getInvocationHandler(current) instanceof RaiseOnTouchHandler) {
+                return;
+            }
+            Window.Callback proxy = (Window.Callback) Proxy.newProxyInstance(
+                    activity.getClassLoader(),
+                    new Class<?>[] { Window.Callback.class },
+                    new RaiseOnTouchHandler(activity, current));
+            window.setCallback(proxy);
+        } catch (Throwable error) {
+            android.util.Log.w("FukuFloating", "Could not install raise-on-touch", error);
+        }
+    }
+
+    /** True when any Activity of this clone's process is the resumed one. */
+    private static boolean anyResumed() {
+        synchronized (LOCK) { return !RESUMED_ACTIVITIES.isEmpty(); }
+    }
+
+    private static boolean raiseToFront(Activity activity) {
+        try {
+            ActivityManager am = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
+            am.moveTaskToFront(activity.getTaskId(), 0);
+            return true;
+        } catch (Throwable error) {
+            android.util.Log.w("FukuFloating", "moveTaskToFront failed", error);
+            return false;
+        }
+    }
+
+    private static final class RaiseOnTouchHandler implements InvocationHandler {
+        private final Activity activity;
+        private final Window.Callback target;
+        private boolean swallowGesture;
+
+        RaiseOnTouchHandler(Activity activity, Window.Callback target) {
+            this.activity = activity;
+            this.target = target;
+        }
+
+        @Override public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if ("dispatchTouchEvent".equals(method.getName()) && args != null && args.length == 1
+                    && args[0] instanceof MotionEvent) {
+                MotionEvent event = (MotionEvent) args[0];
+                int action = event.getActionMasked();
+                // Only when nothing in this process is resumed: a second Activity of the
+                // same game (splash, ads, login) on top must not make the first one
+                // swallow every touch.
+                if (action == MotionEvent.ACTION_DOWN && !anyResumed()
+                        && !activity.isFinishing() && raiseToFront(activity)) {
+                    swallowGesture = true;
+                    return Boolean.TRUE;
+                }
+                if (swallowGesture) {
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        swallowGesture = false;
+                    }
+                    return Boolean.TRUE;
+                }
+            }
+            try {
+                return method.invoke(target, args);
+            } catch (InvocationTargetException error) {
+                throw error.getCause() != null ? error.getCause() : error;
+            }
+        }
+    }
 
     /**
      * Keep the floating Activity non-modal so taps outside its actual window
@@ -227,6 +320,14 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
         final ViewTreeObserver.OnGlobalLayoutListener listener =
                 new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override public void onGlobalLayout() {
+                try {
+                    handleLayout();
+                } catch (Throwable error) {
+                    android.util.Log.w("FukuFloating", "Layout watcher failed", error);
+                }
+            }
+
+            private void handleLayout() {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
 
                 final View wrapper;
@@ -289,6 +390,28 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
                 }
                 if (state.bar.getVisibility() != View.VISIBLE) {
                     state.bar.setVisibility(View.VISIBLE);
+                }
+
+                WindowManager.LayoutParams live = activity.getWindow().getAttributes();
+                if (live.width <= 0 || live.height <= 0
+                        || live.gravity != (Gravity.TOP | Gravity.START)) {
+                    // The cloned app (many games do this) reset the window to
+                    // MATCH_PARENT or changed its gravity, which turns the floating
+                    // window back into a full-screen one. Put the rectangle back.
+                    int[] good;
+                    synchronized (LOCK) { good = LAST_GOOD_BOUNDS.get(activity); }
+                    if (good == null) good = defaultBounds(activity.getResources().getDisplayMetrics());
+                    live.gravity = Gravity.TOP | Gravity.START;
+                    live.x = good[0];
+                    live.y = good[1];
+                    live.width = good[2];
+                    live.height = good[3];
+                    activity.getWindow().setAttributes(live);
+                    android.util.Log.w("FukuFloating", "App reset the window; restored floating bounds");
+                } else {
+                    synchronized (LOCK) {
+                        LAST_GOOD_BOUNDS.put(activity, new int[] {live.x, live.y, live.width, live.height});
+                    }
                 }
 
                 DisplayMetrics current = activity.getResources().getDisplayMetrics();
@@ -706,7 +829,7 @@ public final class FloatingWindow implements Application.ActivityLifecycleCallba
     }
 
     private static String boundsKey(Activity activity, String suffix) {
-        return BOUNDS_PREFIX + activity.getClass().getName() + "." + suffix;
+        return BOUNDS_PREFIX + suffix;
     }
 
     private static void saveBounds(Activity activity) {
